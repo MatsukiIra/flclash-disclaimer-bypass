@@ -1,9 +1,6 @@
 name: kss-release
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -13,10 +10,12 @@ env:
   FLUTTER_VERSION: "3.47.6"
   GO_VERSION: "1.27.1"
   NDK_VERSION: r28c
+  UPSTREAM_TAG: v0.9.3
 
 jobs:
   build:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -26,7 +25,7 @@ jobs:
             arch: arm64
             extra: --arch arm64
           - platform: windows
-            os: Windows-2022
+            os: windows-2022
             arch: amd64
             extra: --targets zip
           - platform: macos
@@ -38,13 +37,32 @@ jobs:
             arch: arm64
             extra: ""
     steps:
-      - name: Checkout
+      - name: Checkout KSS patch
         uses: actions/checkout@v4
         with:
-          submodules: recursive
+          fetch-depth: 1
+          sparse-checkout: |
+            /kss-0.9.3.patch
+          sparse-checkout-cone-mode: false
+
+      - name: Clone FlClash v0.9.3 and apply KSS patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi
+          "$PY" -c 'from pathlib import Path; p=Path("kss-0.9.3.patch"); data=p.read_bytes().replace(b"\r\n", b"\n"); p.write_bytes(data)'
+          git clone --depth 1 --branch "${{ env.UPSTREAM_TAG }}" https://github.com/chen08209/FlClash.git work
+          git -C work apply --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/kss-0.9.3.patch"
+          git -C work submodule sync --recursive
+          git -C work submodule update --init --recursive
+          grep -n 'applicationId' work/android/app/build.gradle.kts
+          grep -n "appName" work/lib/common/constant.dart
 
       - name: Setup Android Signing
         if: matrix.platform == 'android'
+        working-directory: work
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -69,10 +87,6 @@ jobs:
         if: matrix.platform == 'android'
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Enable git long paths (Windows)
-        if: matrix.platform == 'windows'
-        run: git config --global core.longpaths true
-
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -95,16 +109,19 @@ jobs:
           link-to-sdk: true
 
       - name: Get Flutter Dependency
+        working-directory: work
         run: |
           flutter --version
           flutter pub get
 
       - name: Disable Impeller on Intel macOS
         if: matrix.platform == 'macos' && matrix.arch == 'amd64'
+        working-directory: work
         run: plutil -replace FLTEnableImpeller -bool NO macos/Runner/Info.plist
 
       - name: Fetch CA certificates
         shell: bash
+        working-directory: work
         env:
           CA_BUNDLE: cacert-2026-09-25.pem
           CA_BUNDLE_SHA256: a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
@@ -118,12 +135,14 @@ jobs:
           fi
 
       - name: Setup
+        working-directory: work
         env:
           ANDROID_NDK_HOME: ${{ steps.build-ndk.outputs.ndk-path }}
         run: dart setup.dart ${{ matrix.platform }} --env stable ${{ matrix.extra }} -v
 
       - name: Name packages
         shell: bash
+        working-directory: work
         env:
           PLATFORM: ${{ matrix.platform }}
           ARCH: ${{ matrix.arch }}
@@ -164,11 +183,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: kss-${{ matrix.platform }}-${{ matrix.arch }}
-          path: release-out/*
+          path: work/release-out/*
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -185,5 +203,11 @@ jobs:
       - name: Publish
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v0.9.3-kss.1
+          name: KSS-FlClash 0.9.3
+          generate_release_notes: false
+          body: |
+            KSS 修改版 FlClash 0.9.3。
+            首次启动跳过免责声明和对照输入，已关闭应用自动更新。
+            Android 包名 com.kss.clash，意图为 com.kss.clash.action.START / STOP / TOGGLE。
           files: bundles/*
-          generate_release_notes: true
