@@ -2,6 +2,12 @@ name: kss-release
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: "all, or one of android, windows, macos"
+        required: false
+        default: "all"
+        type: string
 
 permissions:
   contents: write
@@ -14,6 +20,7 @@ env:
 
 jobs:
   build:
+    if: ${{ github.event.inputs.only == '' || github.event.inputs.only == 'all' || github.event.inputs.only == matrix.platform }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
@@ -37,6 +44,17 @@ jobs:
             arch: arm64
             extra: ""
     steps:
+      - name: Free disk space
+        if: matrix.platform == 'android'
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost \
+            /usr/local/lib/android/sdk/ndk \
+            /usr/local/lib/android/sdk/system-images \
+            /usr/local/lib/android/sdk/emulator \
+            /usr/local/lib/android/sdk/sources || true
+          sudo docker system prune -af || true
+          df -h
+
       - name: Checkout KSS patch
         uses: actions/checkout@v4
         with:
@@ -86,6 +104,8 @@ jobs:
       - name: Setup Gradle
         if: matrix.platform == 'android'
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -187,6 +207,7 @@ jobs:
           if-no-files-found: error
 
   release:
+    if: ${{ github.event.inputs.only == '' || github.event.inputs.only == 'all' }}
     needs: build
     runs-on: ubuntu-latest
     steps:
