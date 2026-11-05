@@ -19,30 +19,40 @@ env:
   UPSTREAM_TAG: v0.9.3
 
 jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.set.outputs.include }}
+    steps:
+      - id: set
+        env:
+          ONLY: ${{ github.event.inputs.only }}
+        run: |
+          python3 - << 'PY'
+          import json, os
+          only = os.environ.get("ONLY") or "all"
+          rows = [
+              {"platform": "android", "os": "ubuntu-latest", "arch": "arm64", "extra": "--arch arm64"},
+              {"platform": "windows", "os": "windows-2022", "arch": "amd64", "extra": "--targets zip"},
+              {"platform": "macos", "os": "macos-15-intel", "arch": "amd64", "extra": ""},
+              {"platform": "macos", "os": "macos-latest", "arch": "arm64", "extra": ""},
+          ]
+          if only not in ("", "all"):
+              rows = [row for row in rows if row["platform"] == only]
+          if not rows:
+              raise SystemExit(f"unknown platform filter: {only}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+              handle.write("include=" + json.dumps(rows) + "\n")
+          PY
+
   build:
-    if: ${{ github.event.inputs.only == '' || github.event.inputs.only == 'all' || github.event.inputs.only == matrix.platform }}
+    needs: select
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: android
-            os: ubuntu-latest
-            arch: arm64
-            extra: --arch arm64
-          - platform: windows
-            os: windows-2022
-            arch: amd64
-            extra: --targets zip
-          - platform: macos
-            os: macos-15-intel
-            arch: amd64
-            extra: ""
-          - platform: macos
-            os: macos-latest
-            arch: arm64
-            extra: ""
+        include: ${{ fromJSON(needs.select.outputs.include) }}
     steps:
       - name: Free disk space
         if: matrix.platform == 'android'
