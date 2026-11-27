@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/build.yaml b/.github/workflows/build.yaml
-index 9da1714..51bce82 100644
+index 630ac6e..4758160 100644
 --- a/.github/workflows/build.yaml
 +++ b/.github/workflows/build.yaml
 @@ -1,11 +1,6 @@
@@ -14,201 +14,6 @@ index 9da1714..51bce82 100644
    workflow_dispatch:
  
  concurrency:
-diff --git a/.github/workflows/kss-release.yml b/.github/workflows/kss-release.yml
-new file mode 100644
-index 0000000..9df49e2
---- /dev/null
-+++ b/.github/workflows/kss-release.yml
-@@ -0,0 +1,189 @@
-+name: kss-release
-+
-+on:
-+  push:
-+    tags:
-+      - "v*"
-+  workflow_dispatch:
-+
-+permissions:
-+  contents: write
-+
-+env:
-+  FLUTTER_VERSION: "3.47.6"
-+  GO_VERSION: "1.27.1"
-+  NDK_VERSION: r28c
-+
-+jobs:
-+  build:
-+    runs-on: ${{ matrix.os }}
-+    strategy:
-+      fail-fast: false
-+      matrix:
-+        include:
-+          - platform: android
-+            os: ubuntu-latest
-+            arch: arm64
-+            extra: --arch arm64
-+          - platform: windows
-+            os: Windows-2022
-+            arch: amd64
-+            extra: --targets zip
-+          - platform: macos
-+            os: macos-15-intel
-+            arch: amd64
-+            extra: ""
-+          - platform: macos
-+            os: macos-latest
-+            arch: arm64
-+            extra: ""
-+    steps:
-+      - name: Checkout
-+        uses: actions/checkout@v4
-+        with:
-+          submodules: recursive
-+
-+      - name: Setup Android Signing
-+        if: matrix.platform == 'android'
-+        env:
-+          KEYSTORE_B64: ${{ secrets.KEYSTORE }}
-+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-+        run: |
-+          if [ -n "$KEYSTORE_B64" ]; then
-+            echo "$KEYSTORE_B64" | base64 --decode > android/app/keystore.jks
-+            {
-+              echo "keyAlias=${KEY_ALIAS}"
-+              echo "storePassword=${STORE_PASSWORD}"
-+              echo "keyPassword=${KEY_PASSWORD}"
-+            } >> android/local.properties
-+          fi
-+
-+      - name: Setup Go
-+        uses: actions/setup-go@v5
-+        with:
-+          go-version: ${{ env.GO_VERSION }}
-+
-+      - name: Setup Gradle
-+        if: matrix.platform == 'android'
-+        uses: gradle/actions/setup-gradle@v6
-+
-+      - name: Enable git long paths (Windows)
-+        if: matrix.platform == 'windows'
-+        run: git config --global core.longpaths true
-+
-+      - name: Setup Flutter
-+        uses: subosito/flutter-action@v2
-+        with:
-+          channel: stable
-+          flutter-version: ${{ env.FLUTTER_VERSION }}
-+
-+      - name: Setup Xcode
-+        if: matrix.platform == 'macos'
-+        run: |
-+          sudo xcode-select -s /Applications/Xcode_26.3.app || sudo xcode-select -s /Applications/Xcode_26.2.app || sudo xcode-select -s /Applications/Xcode.app
-+          xcodebuild -version
-+
-+      - name: Setup NDK
-+        if: matrix.platform == 'android'
-+        uses: nttld/setup-ndk@v1
-+        id: build-ndk
-+        with:
-+          ndk-version: ${{ env.NDK_VERSION }}
-+          add-to-path: true
-+          link-to-sdk: true
-+
-+      - name: Get Flutter Dependency
-+        run: |
-+          flutter --version
-+          flutter pub get
-+
-+      - name: Disable Impeller on Intel macOS
-+        if: matrix.platform == 'macos' && matrix.arch == 'amd64'
-+        run: plutil -replace FLTEnableImpeller -bool NO macos/Runner/Info.plist
-+
-+      - name: Fetch CA certificates
-+        shell: bash
-+        env:
-+          CA_BUNDLE: cacert-2026-09-25.pem
-+          CA_BUNDLE_SHA256: a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
-+        run: |
-+          bundle=core/Clash.Meta/component/ca/ca-certificates.crt
-+          curl -fsSL --retry 3 -o "$bundle" "https://curl.se/ca/$CA_BUNDLE"
-+          if command -v sha256sum >/dev/null 2>&1; then
-+            echo "$CA_BUNDLE_SHA256  $bundle" | sha256sum -c -
-+          else
-+            echo "$CA_BUNDLE_SHA256  $bundle" | shasum -a 256 -c -
-+          fi
-+
-+      - name: Setup
-+        env:
-+          ANDROID_NDK_HOME: ${{ steps.build-ndk.outputs.ndk-path }}
-+        run: dart setup.dart ${{ matrix.platform }} --env stable ${{ matrix.extra }} -v
-+
-+      - name: Name packages
-+        shell: bash
-+        env:
-+          PLATFORM: ${{ matrix.platform }}
-+          ARCH: ${{ matrix.arch }}
-+        run: |
-+          py=python3
-+          command -v python3 >/dev/null 2>&1 || py=python
-+          "$py" - << 'PY'
-+          import os, shutil, sys
-+          platform = os.environ["PLATFORM"]
-+          arch = os.environ["ARCH"]
-+          found = []
-+          for root, dirs, files in os.walk("dist"):
-+              for name in files:
-+                  if name.endswith((".zip", ".dmg", ".apk")):
-+                      found.append(os.path.join(root, name))
-+          print("found:")
-+          print("\n".join(found) or "(none)")
-+          if not found:
-+              sys.exit("no package produced under dist/")
-+          os.makedirs("release-out", exist_ok=True)
-+          if platform == "windows":
-+              src = next(path for path in found if path.endswith(".zip"))
-+              dst = "release-out/windows-amd64.zip"
-+          elif platform == "macos":
-+              src = next(path for path in found if path.endswith(".dmg"))
-+              dst = f"release-out/macos-{arch}.dmg"
-+          else:
-+              apks = [path for path in found if path.endswith(".apk")]
-+              arm = [path for path in apks if "arm64" in path]
-+              src = (arm or apks)[0]
-+              dst = "release-out/android-arm64-v8a.apk"
-+          shutil.copy2(src, dst)
-+          print(f"copied {src} -> {dst}")
-+          PY
-+          ls -lh release-out
-+
-+      - name: Upload
-+        uses: actions/upload-artifact@v4
-+        with:
-+          name: kss-${{ matrix.platform }}-${{ matrix.arch }}
-+          path: release-out/*
-+          if-no-files-found: error
-+
-+  release:
-+    if: startsWith(github.ref, 'refs/tags/v')
-+    needs: build
-+    runs-on: ubuntu-latest
-+    steps:
-+      - name: Download
-+        uses: actions/download-artifact@v4
-+        with:
-+          path: bundles
-+          pattern: kss-*
-+          merge-multiple: true
-+
-+      - name: List
-+        run: find bundles -type f -exec ls -lh {} \;
-+
-+      - name: Publish
-+        uses: softprops/action-gh-release@v2
-+        with:
-+          files: bundles/*
-+          generate_release_notes: true
 diff --git a/.gitmodules b/.gitmodules
 index a9bcadc..ab86b68 100644
 --- a/.gitmodules
@@ -225,10 +30,10 @@ index a9bcadc..ab86b68 100644
 +	url = https://github.com/chen08209/prism_ui.git
  	branch = main
 diff --git a/README.md b/README.md
-index 3b31484..1204aae 100644
+index ded856a..85d607f 100644
 --- a/README.md
 +++ b/README.md
-@@ -90,15 +90,15 @@ clash://install-config?url=<URL-encoded subscription link>
+@@ -91,15 +91,15 @@ clash://install-config?url=<URL-encoded subscription link>
  activity with one of these actions:
  
  ```text
@@ -249,7 +54,7 @@ index 3b31484..1204aae 100644
  
  ## Build from source
 diff --git a/README_zh_CN.md b/README_zh_CN.md
-index 6b7851f..897d843 100644
+index 686eb1c..c5192fb 100644
 --- a/README_zh_CN.md
 +++ b/README_zh_CN.md
 @@ -84,15 +84,15 @@ clash://install-config?url=<经过 URL 编码的订阅链接>
@@ -273,7 +78,7 @@ index 6b7851f..897d843 100644
  
  ## 从源码构建
 diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
-index 80cfed8..c5e1a76 100644
+index d2dc4a2..55170a1 100644
 --- a/android/app/build.gradle.kts
 +++ b/android/app/build.gradle.kts
 @@ -33,7 +33,7 @@ android {
@@ -324,10 +129,10 @@ index 1e795f3..451b1d3 100644
 +    <string name="service_channel_name">KSS-FlClash</string>
  </resources>
 diff --git a/lib/bootstrap.dart b/lib/bootstrap.dart
-index 0479adb..0316b0d 100644
+index 93b7d17..e7c940f 100644
 --- a/lib/bootstrap.dart
 +++ b/lib/bootstrap.dart
-@@ -14,7 +14,6 @@ import 'package:fl_clash/l10n/l10n.dart';
+@@ -13,7 +13,6 @@ import 'package:fl_clash/enum/enum.dart';
  import 'package:fl_clash/models/models.dart';
  import 'package:fl_clash/providers/providers.dart';
  import 'package:fl_clash/state.dart';
@@ -335,15 +140,15 @@ index 0479adb..0316b0d 100644
  import 'package:fl_clash/views/navigation.dart';
  import 'package:flutter/widgets.dart';
  import 'package:flutter/services.dart';
-@@ -153,7 +152,6 @@ class Bootstrap {
-       _container.read(profilesActionProvider.notifier).autoUpdateProfiles(),
+@@ -160,7 +159,6 @@ class Bootstrap {
+     unawaited(
+       _container.read(commonActionProvider.notifier).settleUpdateDownloads(),
      );
-     unawaited(clearUpdateDownloads());
 -    unawaited(_container.read(commonActionProvider.notifier).autoCheckUpdate());
      unawaited(
        autoLaunch?.updateStatus(_container.read(appSettingProvider).autoLaunch),
      );
-@@ -222,33 +220,20 @@ class Bootstrap {
+@@ -235,33 +233,20 @@ class Bootstrap {
      await _container.read(systemActionProvider.notifier).handleExit(false);
    }
  
@@ -387,7 +192,7 @@ index 0479adb..0316b0d 100644
    }
  }
 diff --git a/lib/common/constant.dart b/lib/common/constant.dart
-index 6dcbd6c..7138342 100644
+index 8af0699..e9bb1ba 100644
 --- a/lib/common/constant.dart
 +++ b/lib/common/constant.dart
 @@ -9,11 +9,13 @@ import 'package:fl_clash/enum/enum.dart';
@@ -405,66 +210,67 @@ index 6dcbd6c..7138342 100644
  const packageName = 'com.follow.clash';
  final unixSocketPath = '/tmp/FlClashSocket_${Random().nextInt(10000)}.sock';
  final windowsPipeName = '\\\\.\\pipe\\FlClashCore_${_randomPipeId()}';
-@@ -129,7 +131,7 @@ const systemDnsRecordKey = 'system_dns_record';
+@@ -137,7 +139,7 @@ const configKey = 'config';
+ const systemDnsRecordKey = 'system_dns_record';
  const bootRecordKey = 'boot_record';
  const appliedConfigMd5Key = 'applied_config_md5';
- const defaultSystemDnsFallback = '223.5.5.5';
 -const repository = 'chen08209/FlClash';
-+const repository = 'q914111182/flclash-disclaimer-bypass';
++const repository = 'MatsukiIra/flclash-disclaimer-bypass';
  const maxMobileWidth = 600;
  const maxLaptopWidth = 840;
  const defaultTestUrl = 'https://www.gstatic.com/generate_204';
 diff --git a/lib/models/config.dart b/lib/models/config.dart
-index 34d6538..718bd55 100644
+index fce9157..b3d1ee0 100644
 --- a/lib/models/config.dart
 +++ b/lib/models/config.dart
-@@ -254,7 +254,7 @@ abstract class AppSettingProps with _$AppSettingProps {
+@@ -280,7 +280,7 @@ abstract class AppSettingProps with _$AppSettingProps {
      @JsonKey(readValue: _readTabAnimation)
      TabAnimation tabAnimation,
      @Default(true) bool floatingNavigationBar,
 -    @Default(true) bool autoCheckUpdate,
 +    @Default(false) bool autoCheckUpdate,
+     @Default(UpdateChannel.stable) UpdateChannel updateChannel,
      @Default(true)
      @JsonKey(readValue: _readSidebarExpanded)
-     bool sidebarExpanded,
 diff --git a/lib/models/generated/config.freezed.dart b/lib/models/generated/config.freezed.dart
-index 1cb8c93..da67c02 100644
+index dbd20ad..28ac8ee 100644
 --- a/lib/models/generated/config.freezed.dart
 +++ b/lib/models/generated/config.freezed.dart
-@@ -519,7 +519,7 @@ return $default(_that.locale,_that.dashboardWidgets,_that.onlyStatisticsProxy,_t
+@@ -518,7 +518,7 @@ return $default(_that.locale,_that.dashboardWidgets,_that.onlyStatisticsProxy,_t
  @JsonSerializable()
  
  class _AppSettingProps implements AppSettingProps {
--  const _AppSettingProps({this.locale, @JsonKey(fromJson: dashboardWidgetsFromJson)  List<DashboardWidget> dashboardWidgets = defaultDashboardWidgets, this.onlyStatisticsProxy = false, this.showNotificationStopAction = true, this.autoLaunch = false, this.silentLaunch = false, this.autoRun = false, this.openLogs = false, this.closeConnections = true, this.requestFeed = RequestFeed.live, this.delayTestTimeout = defaultDelayTestTimeout, @JsonKey(readValue: _readTabAnimation) this.tabAnimation = TabAnimation.fade, this.floatingNavigationBar = true, this.autoCheckUpdate = true, @JsonKey(readValue: _readSidebarExpanded) this.sidebarExpanded = true, this.acceptedDisclaimerVersion = 0, this.minimizeOnExit = true, this.hidden = false, this.developerMode = false, this.restoreStrategy = RestoreStrategy.compatible, this.showTrayTitle = true, this.monochromeTrayIcon = true, this.checkCertificate = true, @JsonKey(readValue: _readUserAgents)  List<String> userAgents = defaultUserAgents,  List<Filter> filters = defaultFilters, this.hideIp = false, this.editorLineWrap = false, this.editorFontSize = EditorFontSize.standard,  List<String> serviceOrder = const [],  List<String> disabledServices = const [],  Map<String, Map<String, double>> tableColumnWidths = const {},  Map<String, String> recordGroupings = const {}}): _dashboardWidgets = dashboardWidgets,_userAgents = userAgents,_filters = filters,_serviceOrder = serviceOrder,_disabledServices = disabledServices,_tableColumnWidths = tableColumnWidths,_recordGroupings = recordGroupings;
-+  const _AppSettingProps({this.locale, @JsonKey(fromJson: dashboardWidgetsFromJson)  List<DashboardWidget> dashboardWidgets = defaultDashboardWidgets, this.onlyStatisticsProxy = false, this.showNotificationStopAction = true, this.autoLaunch = false, this.silentLaunch = false, this.autoRun = false, this.openLogs = false, this.closeConnections = true, this.requestFeed = RequestFeed.live, this.delayTestTimeout = defaultDelayTestTimeout, @JsonKey(readValue: _readTabAnimation) this.tabAnimation = TabAnimation.fade, this.floatingNavigationBar = true, this.autoCheckUpdate = false, @JsonKey(readValue: _readSidebarExpanded) this.sidebarExpanded = true, this.acceptedDisclaimerVersion = 0, this.minimizeOnExit = true, this.hidden = false, this.developerMode = false, this.restoreStrategy = RestoreStrategy.compatible, this.showTrayTitle = true, this.monochromeTrayIcon = true, this.checkCertificate = true, @JsonKey(readValue: _readUserAgents)  List<String> userAgents = defaultUserAgents,  List<Filter> filters = defaultFilters, this.hideIp = false, this.editorLineWrap = false, this.editorFontSize = EditorFontSize.standard,  List<String> serviceOrder = const [],  List<String> disabledServices = const [],  Map<String, Map<String, double>> tableColumnWidths = const {},  Map<String, String> recordGroupings = const {}}): _dashboardWidgets = dashboardWidgets,_userAgents = userAgents,_filters = filters,_serviceOrder = serviceOrder,_disabledServices = disabledServices,_tableColumnWidths = tableColumnWidths,_recordGroupings = recordGroupings;
+-  const _AppSettingProps({this.locale, @JsonKey(fromJson: dashboardWidgetsFromJson)  List<DashboardWidget> dashboardWidgets = defaultDashboardWidgets, this.onlyStatisticsProxy = false, this.showNotificationStopAction = true, this.autoLaunch = false, this.silentLaunch = false, this.autoRun = false, this.openLogs = false, this.closeConnections = true, this.delayTestTimeout = defaultDelayTestTimeout, @JsonKey(readValue: _readTabAnimation) this.tabAnimation = TabAnimation.fade, this.floatingNavigationBar = true, this.autoCheckUpdate = true, this.updateChannel = UpdateChannel.stable, @JsonKey(readValue: _readSidebarExpanded) this.sidebarExpanded = true, this.acceptedDisclaimerVersion = 0, this.minimizeOnExit = true, this.hidden = false, this.developerMode = false, this.restoreStrategy = RestoreStrategy.compatible, this.showTrayTitle = true, this.monochromeTrayIcon = true, this.checkCertificate = true, @JsonKey(readValue: _readUserAgents)  List<String> userAgents = defaultUserAgents,  List<Filter> filters = defaultFilters, this.hideIp = false, this.editorLineWrap = false, this.editorFontSize = EditorFontSize.standard,  List<String> serviceOrder = const [],  List<String> disabledServices = const [],  Map<String, Map<String, double>> tableColumnWidths = const {}}): _dashboardWidgets = dashboardWidgets,_userAgents = userAgents,_filters = filters,_serviceOrder = serviceOrder,_disabledServices = disabledServices,_tableColumnWidths = tableColumnWidths;
++  const _AppSettingProps({this.locale, @JsonKey(fromJson: dashboardWidgetsFromJson)  List<DashboardWidget> dashboardWidgets = defaultDashboardWidgets, this.onlyStatisticsProxy = false, this.showNotificationStopAction = true, this.autoLaunch = false, this.silentLaunch = false, this.autoRun = false, this.openLogs = false, this.closeConnections = true, this.delayTestTimeout = defaultDelayTestTimeout, @JsonKey(readValue: _readTabAnimation) this.tabAnimation = TabAnimation.fade, this.floatingNavigationBar = true, this.autoCheckUpdate = false, this.updateChannel = UpdateChannel.stable, @JsonKey(readValue: _readSidebarExpanded) this.sidebarExpanded = true, this.acceptedDisclaimerVersion = 0, this.minimizeOnExit = true, this.hidden = false, this.developerMode = false, this.restoreStrategy = RestoreStrategy.compatible, this.showTrayTitle = true, this.monochromeTrayIcon = true, this.checkCertificate = true, @JsonKey(readValue: _readUserAgents)  List<String> userAgents = defaultUserAgents,  List<Filter> filters = defaultFilters, this.hideIp = false, this.editorLineWrap = false, this.editorFontSize = EditorFontSize.standard,  List<String> serviceOrder = const [],  List<String> disabledServices = const [],  Map<String, Map<String, double>> tableColumnWidths = const {}}): _dashboardWidgets = dashboardWidgets,_userAgents = userAgents,_filters = filters,_serviceOrder = serviceOrder,_disabledServices = disabledServices,_tableColumnWidths = tableColumnWidths;
    factory _AppSettingProps.fromJson(Map<String, dynamic> json) => _$AppSettingPropsFromJson(json);
  
  @override final  String? locale;
 diff --git a/lib/models/generated/config.g.dart b/lib/models/generated/config.g.dart
-index 8fa464f..c9de094 100644
+index dabedc0..3670af5 100644
 --- a/lib/models/generated/config.g.dart
 +++ b/lib/models/generated/config.g.dart
-@@ -41,7 +41,7 @@ _AppSettingProps _$AppSettingPropsFromJson(
+@@ -38,7 +38,7 @@ _AppSettingProps _$AppSettingPropsFromJson(
        ) ??
        TabAnimation.fade,
    floatingNavigationBar: json['floatingNavigationBar'] as bool? ?? true,
 -  autoCheckUpdate: json['autoCheckUpdate'] as bool? ?? true,
 +  autoCheckUpdate: json['autoCheckUpdate'] as bool? ?? false,
-   sidebarExpanded:
-       _readSidebarExpanded(json, 'sidebarExpanded') as bool? ?? true,
-   acceptedDisclaimerVersion:
+   updateChannel:
+       $enumDecodeNullable(_$UpdateChannelEnumMap, json['updateChannel']) ??
+       UpdateChannel.stable,
 diff --git a/lib/providers/actions/common.dart b/lib/providers/actions/common.dart
-index 1acac54..fa249f4 100644
+index eab9004..148a523 100644
 --- a/lib/providers/actions/common.dart
 +++ b/lib/providers/actions/common.dart
-@@ -84,19 +84,8 @@ class CommonAction extends _$CommonAction {
+@@ -91,20 +91,8 @@ class CommonAction extends _$CommonAction {
    }
  
    Future<bool> autoCheckUpdate() async {
--    if (!ref.read(appSettingProvider).autoCheckUpdate) return false;
+-    final setting = ref.read(appSettingProvider);
+-    if (!setting.autoCheckUpdate) return false;
 -    final Map<String, dynamic>? res;
 -    try {
--      res = await request.checkForUpdate();
+-      res = await request.checkForUpdate(setting.updateChannel);
 -    } catch (error) {
 -      commonPrint.log(
 -        'checkForUpdate failed: ${compactError(error)}',
@@ -474,16 +280,34 @@ index 1acac54..fa249f4 100644
 -    }
 -    await checkUpdateResultHandle(data: res);
 -    return res != null;
-+    // KSS build: never check or download a newer app build.
++    // KSS builds never check or download updates on their own.
 +    return false;
    }
  
    TextSpan _releaseSpan(BuildContext context, String tagName, String? body) {
 diff --git a/lib/views/about.dart b/lib/views/about.dart
-index d1370d9..8a484d2 100644
+index 7e03670..a7d7fe1 100644
 --- a/lib/views/about.dart
 +++ b/lib/views/about.dart
-@@ -183,6 +183,14 @@ class _AboutHero extends StatelessWidget {
+@@ -90,17 +90,6 @@ class AboutView extends ConsumerWidget {
+           generateSection(
+             title: appLocalizations.update,
+             items: [
+-              ConfigToggleItem(
+-                leading: const _GlyphBadge(glyph: AppGlyphs.autoCheckUpdate),
+-                minHeight: badgeRowHeight,
+-                title: (l) => l.autoCheckUpdate,
+-                selector: appSettingProvider.select(
+-                  (state) => state.autoCheckUpdate,
+-                ),
+-                onChanged: (ref, value) => ref
+-                    .read(appSettingProvider.notifier)
+-                    .update((state) => state.copyWith(autoCheckUpdate: value)),
+-              ),
+               ConfigOptionsItem<UpdateChannel>(
+                 leading: const _GlyphBadge(glyph: AppGlyphs.updateChannel),
+                 minHeight: badgeRowHeight,
+@@ -214,6 +203,14 @@ class _AboutHero extends StatelessWidget {
              appName,
              style: AppTextStyle.title2.of(context, emphasized: true),
            ),
@@ -498,22 +322,6 @@ index d1370d9..8a484d2 100644
            const SizedBox(height: 10),
            Wrap(
              spacing: 8,
-diff --git a/lib/views/config/general.dart b/lib/views/config/general.dart
-index 07be375..f3d92a8 100644
---- a/lib/views/config/general.dart
-+++ b/lib/views/config/general.dart
-@@ -348,11 +348,6 @@ class GeneralView extends ConsumerWidget {
-         select: (state) => state.checkCertificate,
-         update: (state, value) => state.copyWith(checkCertificate: value),
-       ),
--      _appSettingToggle(
--        title: (l) => l.autoCheckUpdate,
--        select: (state) => state.autoCheckUpdate,
--        update: (state, value) => state.copyWith(autoCheckUpdate: value),
--      ),
-     ];
-   }
- 
 diff --git a/lib/views/disclaimer.dart b/lib/views/disclaimer.dart
 index 65ab080..99f0f8d 100644
 --- a/lib/views/disclaimer.dart
@@ -700,7 +508,7 @@ index 65ab080..99f0f8d 100644
 -  }
 -}
 diff --git a/linux/runner/my_application.cc b/linux/runner/my_application.cc
-index d146c22..90cf4ce 100644
+index 5b9d8c2..323ad83 100644
 --- a/linux/runner/my_application.cc
 +++ b/linux/runner/my_application.cc
 @@ -46,11 +46,11 @@ static void my_application_activate(GApplication* application) {
@@ -718,10 +526,10 @@ index d146c22..90cf4ce 100644
  
    gtk_window_set_default_size(window, 680, 580);
 diff --git a/macos/Runner.xcodeproj/project.pbxproj b/macos/Runner.xcodeproj/project.pbxproj
-index 645231d..f2725cb 100644
+index 16afa38..79f6c79 100644
 --- a/macos/Runner.xcodeproj/project.pbxproj
 +++ b/macos/Runner.xcodeproj/project.pbxproj
-@@ -521,7 +521,7 @@
+@@ -518,7 +518,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				INFOPLIST_FILE = Runner/Info.plist;
@@ -730,7 +538,7 @@ index 645231d..f2725cb 100644
  				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
  				LD_RUNPATH_SEARCH_PATHS = (
  					"$(inherited)",
-@@ -655,7 +655,7 @@
+@@ -652,7 +652,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				INFOPLIST_FILE = Runner/Info.plist;
@@ -739,7 +547,7 @@ index 645231d..f2725cb 100644
  				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
  				LD_RUNPATH_SEARCH_PATHS = (
  					"$(inherited)",
-@@ -678,7 +678,7 @@
+@@ -675,7 +675,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				INFOPLIST_FILE = Runner/Info.plist;
@@ -759,7 +567,7 @@ index 1340cad..fcfa51f 100644
    - x: 448
      y: 344
 diff --git a/test/common/dialog_test.dart b/test/common/dialog_test.dart
-index bd1356f..daa2976 100644
+index 63c5e16..05f6956 100644
 --- a/test/common/dialog_test.dart
 +++ b/test/common/dialog_test.dart
 @@ -53,24 +53,9 @@ FilledButton _disclaimerAgreeButton(WidgetTester tester) {
@@ -906,7 +714,7 @@ index bd1356f..daa2976 100644
      tester,
    ) async {
 diff --git a/test/models/config_test.dart b/test/models/config_test.dart
-index 8fa0371..b60006c 100644
+index 3b94ddf..dea3171 100644
 --- a/test/models/config_test.dart
 +++ b/test/models/config_test.dart
 @@ -144,7 +144,7 @@ void main() {
@@ -918,6 +726,62 @@ index 8fa0371..b60006c 100644
        expect(restored.sidebarExpanded, true);
        expect(restored.minimizeOnExit, true);
        expect(restored.restoreStrategy, RestoreStrategy.compatible);
+diff --git a/test/widgets/uncovered_views_test.dart b/test/widgets/uncovered_views_test.dart
+index c175604..36c6071 100644
+--- a/test/widgets/uncovered_views_test.dart
++++ b/test/widgets/uncovered_views_test.dart
+@@ -293,38 +293,24 @@ void main() {
+     expect(update.top, greaterThan(tester.getRect(hero).bottom));
+     expect(
+       update.bottom,
+-      lessThan(tester.getRect(find.text(l10n.autoCheckUpdate)).top),
+-    );
+-    expect(
+-      tester.getRect(find.text(l10n.autoCheckUpdate)).top,
+       lessThan(tester.getRect(find.text(l10n.updateChannel)).top),
+     );
+     expect(
+       tester.getRect(find.text(l10n.updateChannel)).bottom,
+       lessThan(tester.getRect(find.widgetWithText(ListHeader, l10n.more)).top),
+     );
+-    expect(find.byGlyph(AppGlyphs.autoCheckUpdate), findsOneWidget);
++    expect(find.text(l10n.autoCheckUpdate), findsNothing);
+     expect(find.byGlyph(AppGlyphs.updateChannel), findsOneWidget);
+     final titleStart = tester.getRect(find.text(l10n.project)).left;
+-    expect(tester.getRect(find.text(l10n.autoCheckUpdate)).left, titleStart);
+     expect(tester.getRect(find.text(l10n.updateChannel)).left, titleStart);
+     final linkRowHeight = tester
+         .getSize(find.widgetWithText(ListItem, l10n.project))
+         .height;
+-    expect(tester.getSize(find.byType(ConfigToggleItem)).height, linkRowHeight);
+     expect(
+       tester.getSize(find.byType(ConfigOptionsItem<UpdateChannel>)).height,
+       linkRowHeight,
+     );
+ 
+-    expect(container.read(appSettingProvider).autoCheckUpdate, isTrue);
+-    await tester.tap(
+-      find.descendant(
+-        of: find.widgetWithText(ListItem, l10n.autoCheckUpdate),
+-        matching: find.byType(Switch),
+-      ),
+-    );
+-    await tester.pumpAndSettle();
+     expect(container.read(appSettingProvider).autoCheckUpdate, isFalse);
+ 
+     expect(
+diff --git a/test/widgets/update_dialog_test.dart b/test/widgets/update_dialog_test.dart
+index 6baf748..526bef5 100644
+--- a/test/widgets/update_dialog_test.dart
++++ b/test/widgets/update_dialog_test.dart
+@@ -356,6 +356,6 @@ void main() {
+ 
+     await tapCancel(tester);
+     await shown;
+-    expect(container.read(appSettingProvider).autoCheckUpdate, isTrue);
++    expect(container.read(appSettingProvider).autoCheckUpdate, isFalse);
+   });
+ }
 diff --git a/windows/runner/Runner.rc b/windows/runner/Runner.rc
 index 9098eb9..a966a0d 100644
 --- a/windows/runner/Runner.rc
@@ -932,10 +796,10 @@ index 9098eb9..a966a0d 100644
              VALUE "InternalName", "clash" "\0"
              VALUE "LegalCopyright", "Copyright (C) 2025 com.follow. All rights reserved." "\0"
 diff --git a/windows/runner/main.cpp b/windows/runner/main.cpp
-index 84b44db..b595c0d 100644
+index 8fb0aca..591eed7 100644
 --- a/windows/runner/main.cpp
 +++ b/windows/runner/main.cpp
-@@ -49,7 +49,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
+@@ -70,7 +70,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
    FlutterWindow window(project);
    Win32Window::Point origin(10, 10);
    Win32Window::Size size(1280, 720);

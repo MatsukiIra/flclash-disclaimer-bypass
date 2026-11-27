@@ -13,10 +13,10 @@ permissions:
   contents: write
 
 env:
-  FLUTTER_VERSION: "3.47.6"
+  FLUTTER_VERSION: "3.50.1"
   GO_VERSION: "1.27.1"
   NDK_VERSION: r28c
-  UPSTREAM_TAG: v0.9.3
+  UPSTREAM_TAG: v0.9.5
 
 jobs:
   select:
@@ -70,19 +70,19 @@ jobs:
         with:
           fetch-depth: 1
           sparse-checkout: |
-            /kss-0.9.3.patch
+            /kss-0.9.5.patch
           sparse-checkout-cone-mode: false
 
-      - name: Clone FlClash v0.9.3 and apply KSS patch
+      - name: Clone FlClash v0.9.5 and apply KSS patch
         shell: bash
         run: |
           set -euo pipefail
           git config --global core.autocrlf false
           git config --global core.longpaths true
           if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi
-          "$PY" -c 'from pathlib import Path; p=Path("kss-0.9.3.patch"); data=p.read_bytes().replace(b"\r\n", b"\n"); p.write_bytes(data)'
+          "$PY" -c 'from pathlib import Path; p=Path("kss-0.9.5.patch"); data=p.read_bytes().replace(b"\r\n", b"\n"); p.write_bytes(data)'
           git clone --depth 1 --branch "${{ env.UPSTREAM_TAG }}" https://github.com/chen08209/FlClash.git work
-          git -C work apply --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/kss-0.9.3.patch"
+          git -C work apply --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/kss-0.9.5.patch"
           git -C work submodule sync --recursive
           git -C work submodule update --init --recursive
           grep -n 'applicationId' work/android/app/build.gradle.kts
@@ -234,11 +234,12 @@ jobs:
       - name: Publish
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.9.3-kss.1
-          name: KSS-FlClash 0.9.3
+          tag_name: v0.9.5-kss.1
+          name: KSS-FlClash 0.9.5
           generate_release_notes: false
           body: |
-            KSS 修改版 FlClash 0.9.3。
+            KSS 修改版 FlClash 0.9.5。
             首次启动跳过免责声明和对照输入，已关闭应用自动更新。
             Android 包名 com.kss.clash，意图为 com.kss.clash.action.START / STOP / TOGGLE。
+            Android 为 CI 调试签名，覆盖安装上一版可能需要先卸载。
           files: bundles/*
