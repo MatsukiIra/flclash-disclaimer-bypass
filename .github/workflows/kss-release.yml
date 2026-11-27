@@ -168,7 +168,9 @@ jobs:
         working-directory: work
         env:
           ANDROID_NDK_HOME: ${{ steps.build-ndk.outputs.ndk-path }}
-        run: dart setup.dart ${{ matrix.platform }} --env stable ${{ matrix.extra }} -v
+          # The setup hook builds the Core for the host slice only.
+          FLUTTER_MACOS_ARM64_ONLY: ${{ matrix.platform == 'macos' && matrix.arch == 'arm64' }}
+        run: dart tool/package.dart ${{ matrix.platform }} --env stable ${{ matrix.extra }} -v
 
       - name: Name packages
         shell: bash
