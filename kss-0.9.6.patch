@@ -1,39 +1,23 @@
-diff --git a/.github/workflows/build.yaml b/.github/workflows/build.yaml
-index 630ac6e..4758160 100644
---- a/.github/workflows/build.yaml
-+++ b/.github/workflows/build.yaml
-@@ -1,11 +1,6 @@
- name: build
- 
- on:
--  push:
--    branches:
--      - '**'
--    tags:
--      - 'v*'
-   workflow_dispatch:
- 
- concurrency:
 diff --git a/.gitmodules b/.gitmodules
-index a9bcadc..ab86b68 100644
+index 3806c70..3950695 100644
 --- a/.gitmodules
 +++ b/.gitmodules
 @@ -1,8 +1,8 @@
- [submodule "core/Clash.Meta"]
- 	path = core/Clash.Meta
--	url = git@github.com:chen08209/Clash.Meta.git
-+	url = https://github.com/chen08209/Clash.Meta.git
- 	branch = FlClash
  [submodule "plugins/prism_ui"]
  	path = plugins/prism_ui
 -	url = git@github.com:chen08209/prism_ui.git
 +	url = https://github.com/chen08209/prism_ui.git
  	branch = main
+ [submodule "concord"]
+ 	path = concord
+-	url = git@github.com:concord-net/concord.git
++	url = https://github.com/concord-net/concord.git
+ 	branch = main
 diff --git a/README.md b/README.md
-index ded856a..85d607f 100644
+index c0f3f68..019af3c 100644
 --- a/README.md
 +++ b/README.md
-@@ -91,15 +91,15 @@ clash://install-config?url=<URL-encoded subscription link>
+@@ -92,15 +92,15 @@ clash://install-config?url=<URL-encoded subscription link>
  activity with one of these actions:
  
  ```text
@@ -54,7 +38,7 @@ index ded856a..85d607f 100644
  
  ## Build from source
 diff --git a/README_zh_CN.md b/README_zh_CN.md
-index 686eb1c..c5192fb 100644
+index 4a6d138..c74473a 100644
 --- a/README_zh_CN.md
 +++ b/README_zh_CN.md
 @@ -84,15 +84,15 @@ clash://install-config?url=<经过 URL 编码的订阅链接>
@@ -129,26 +113,26 @@ index 1e795f3..451b1d3 100644
 +    <string name="service_channel_name">KSS-FlClash</string>
  </resources>
 diff --git a/lib/bootstrap.dart b/lib/bootstrap.dart
-index 93b7d17..e7c940f 100644
+index 5b9c408..509cb9b 100644
 --- a/lib/bootstrap.dart
 +++ b/lib/bootstrap.dart
-@@ -13,7 +13,6 @@ import 'package:fl_clash/enum/enum.dart';
- import 'package:fl_clash/models/models.dart';
+@@ -13,7 +13,6 @@ import 'package:fl_clash/models/models.dart';
+ import 'package:fl_clash/plugins/app.dart';
  import 'package:fl_clash/providers/providers.dart';
  import 'package:fl_clash/state.dart';
 -import 'package:fl_clash/views/disclaimer.dart';
  import 'package:fl_clash/views/navigation.dart';
  import 'package:flutter/widgets.dart';
  import 'package:flutter/services.dart';
-@@ -160,7 +159,6 @@ class Bootstrap {
-     unawaited(
-       _container.read(commonActionProvider.notifier).settleUpdateDownloads(),
-     );
--    unawaited(_container.read(commonActionProvider.notifier).autoCheckUpdate());
+@@ -161,7 +160,6 @@ class Bootstrap {
+   Future<void> _initApp() async {
+     unawaited(_container.read(systemActionProvider.notifier).updateTray());
+     unawaited(_container.read(updateActionProvider.notifier).settle());
+-    unawaited(_container.read(updateActionProvider.notifier).checkUpdate());
      unawaited(
        autoLaunch?.updateStatus(_container.read(appSettingProvider).autoLaunch),
      );
-@@ -235,33 +233,20 @@ class Bootstrap {
+@@ -241,33 +239,20 @@ class Bootstrap {
      await _container.read(systemActionProvider.notifier).handleExit(false);
    }
  
@@ -192,38 +176,41 @@ index 93b7d17..e7c940f 100644
    }
  }
 diff --git a/lib/common/constant.dart b/lib/common/constant.dart
-index 8af0699..e9bb1ba 100644
+index 136b0f3..50a6aa7 100644
 --- a/lib/common/constant.dart
 +++ b/lib/common/constant.dart
-@@ -9,11 +9,13 @@ import 'package:fl_clash/enum/enum.dart';
- import 'package:fl_clash/models/models.dart';
- import 'package:flutter/widgets.dart';
+@@ -13,7 +13,7 @@ import 'system.dart';
  
+ /// Subscription servers match it in the User-Agent and the Helper accepts a
+ /// Core socket only under a directory of this name.
 -const appName = 'FlClash';
 +const appName = 'KSS-FlClash';
- const appHelperService = 'FlClashHelperService';
+ 
+ /// The status card's glow while su is granted stays off until the card shows
+ /// something that needs root again.
+@@ -23,6 +23,8 @@ const appHelperService = 'FlClashHelperService';
  const coreManifestName = 'manifest.json';
  const browserUa =
      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 +/// Android application id is `com.kss.clash`. This string is the Flutter
 +/// method-channel prefix and must stay aligned with `Components.PACKAGE_NAME`.
  const packageName = 'com.follow.clash';
- final unixSocketPath = '/tmp/FlClashSocket_${Random().nextInt(10000)}.sock';
- final windowsPipeName = '\\\\.\\pipe\\FlClashCore_${_randomPipeId()}';
-@@ -137,7 +139,7 @@ const configKey = 'config';
- const systemDnsRecordKey = 'system_dns_record';
+ final unixSocketPath = _privateSocketPath();
+ final windowsPipeName = '\\\\.\\pipe\\FlClashCore_${_randomId()}';
+@@ -141,7 +143,7 @@ const systemDnsRecordKey = 'system_dns_record';
  const bootRecordKey = 'boot_record';
  const appliedConfigMd5Key = 'applied_config_md5';
--const repository = 'chen08209/FlClash';
+ const hostCredentialKey = 'host_credential';
+-const repository = 'concord-net/FlClash';
 +const repository = 'MatsukiIra/flclash-disclaimer-bypass';
  const maxMobileWidth = 600;
  const maxLaptopWidth = 840;
  const defaultTestUrl = 'https://www.gstatic.com/generate_204';
 diff --git a/lib/models/config.dart b/lib/models/config.dart
-index fce9157..b3d1ee0 100644
+index e8ab806..14993cf 100644
 --- a/lib/models/config.dart
 +++ b/lib/models/config.dart
-@@ -280,7 +280,7 @@ abstract class AppSettingProps with _$AppSettingProps {
+@@ -319,7 +319,7 @@ abstract class AppSettingProps with _$AppSettingProps {
      @JsonKey(readValue: _readTabAnimation)
      TabAnimation tabAnimation,
      @Default(true) bool floatingNavigationBar,
@@ -233,23 +220,23 @@ index fce9157..b3d1ee0 100644
      @Default(true)
      @JsonKey(readValue: _readSidebarExpanded)
 diff --git a/lib/models/generated/config.freezed.dart b/lib/models/generated/config.freezed.dart
-index dbd20ad..28ac8ee 100644
+index df8cb90..82507db 100644
 --- a/lib/models/generated/config.freezed.dart
 +++ b/lib/models/generated/config.freezed.dart
-@@ -518,7 +518,7 @@ return $default(_that.locale,_that.dashboardWidgets,_that.onlyStatisticsProxy,_t
+@@ -534,7 +534,7 @@ return $default(_that.locale,_that.dashboardWidgets,_that.dashboardSlots,_that.s
  @JsonSerializable()
  
  class _AppSettingProps implements AppSettingProps {
--  const _AppSettingProps({this.locale, @JsonKey(fromJson: dashboardWidgetsFromJson)  List<DashboardWidget> dashboardWidgets = defaultDashboardWidgets, this.onlyStatisticsProxy = false, this.showNotificationStopAction = true, this.autoLaunch = false, this.silentLaunch = false, this.autoRun = false, this.openLogs = false, this.closeConnections = true, this.delayTestTimeout = defaultDelayTestTimeout, @JsonKey(readValue: _readTabAnimation) this.tabAnimation = TabAnimation.fade, this.floatingNavigationBar = true, this.autoCheckUpdate = true, this.updateChannel = UpdateChannel.stable, @JsonKey(readValue: _readSidebarExpanded) this.sidebarExpanded = true, this.acceptedDisclaimerVersion = 0, this.minimizeOnExit = true, this.hidden = false, this.developerMode = false, this.restoreStrategy = RestoreStrategy.compatible, this.showTrayTitle = true, this.monochromeTrayIcon = true, this.checkCertificate = true, @JsonKey(readValue: _readUserAgents)  List<String> userAgents = defaultUserAgents,  List<Filter> filters = defaultFilters, this.hideIp = false, this.editorLineWrap = false, this.editorFontSize = EditorFontSize.standard,  List<String> serviceOrder = const [],  List<String> disabledServices = const [],  Map<String, Map<String, double>> tableColumnWidths = const {}}): _dashboardWidgets = dashboardWidgets,_userAgents = userAgents,_filters = filters,_serviceOrder = serviceOrder,_disabledServices = disabledServices,_tableColumnWidths = tableColumnWidths;
-+  const _AppSettingProps({this.locale, @JsonKey(fromJson: dashboardWidgetsFromJson)  List<DashboardWidget> dashboardWidgets = defaultDashboardWidgets, this.onlyStatisticsProxy = false, this.showNotificationStopAction = true, this.autoLaunch = false, this.silentLaunch = false, this.autoRun = false, this.openLogs = false, this.closeConnections = true, this.delayTestTimeout = defaultDelayTestTimeout, @JsonKey(readValue: _readTabAnimation) this.tabAnimation = TabAnimation.fade, this.floatingNavigationBar = true, this.autoCheckUpdate = false, this.updateChannel = UpdateChannel.stable, @JsonKey(readValue: _readSidebarExpanded) this.sidebarExpanded = true, this.acceptedDisclaimerVersion = 0, this.minimizeOnExit = true, this.hidden = false, this.developerMode = false, this.restoreStrategy = RestoreStrategy.compatible, this.showTrayTitle = true, this.monochromeTrayIcon = true, this.checkCertificate = true, @JsonKey(readValue: _readUserAgents)  List<String> userAgents = defaultUserAgents,  List<Filter> filters = defaultFilters, this.hideIp = false, this.editorLineWrap = false, this.editorFontSize = EditorFontSize.standard,  List<String> serviceOrder = const [],  List<String> disabledServices = const [],  Map<String, Map<String, double>> tableColumnWidths = const {}}): _dashboardWidgets = dashboardWidgets,_userAgents = userAgents,_filters = filters,_serviceOrder = serviceOrder,_disabledServices = disabledServices,_tableColumnWidths = tableColumnWidths;
+-  const _AppSettingProps({this.locale, @JsonKey(fromJson: dashboardWidgetsFromJson)  List<DashboardWidget> dashboardWidgets = defaultDashboardWidgets, @JsonKey(fromJson: dashboardSlotsFromJson)  List<DashboardWidget> dashboardSlots = defaultDashboardSlots, this.statusCardStyle = StatusCardStyle.bloom, this.statusCardExitAddress = true, this.memoryTrend = false, this.onlyStatisticsProxy = false, this.trafficStatistics = true, this.showNotificationStopAction = true, this.autoLaunch = false, this.silentLaunch = false, this.autoRun = false, this.openLogs = false, this.closeConnections = true, this.delayTestTimeout = defaultDelayTestTimeout, @JsonKey(readValue: _readTabAnimation) this.tabAnimation = TabAnimation.fade, this.floatingNavigationBar = true, this.autoCheckUpdate = true, this.updateChannel = UpdateChannel.stable, @JsonKey(readValue: _readSidebarExpanded) this.sidebarExpanded = true, this.acceptedDisclaimerVersion = 0, this.minimizeOnExit = true, this.hidden = false, this.developerMode = false, this.restoreStrategy = RestoreStrategy.compatible, this.showTrayTitle = true, this.monochromeTrayIcon = true, this.checkCertificate = true, @JsonKey(readValue: _readUserAgents)  List<String> userAgents = defaultUserAgents,  List<Filter> filters = defaultFilters, this.hideIp = false, this.editorLineWrap = false, this.editorFontSize = EditorFontSize.standard,  List<String> serviceOrder = const [],  List<String> disabledServices = const [],  Map<String, Map<String, double>> tableColumnWidths = const {}, this.usagePeriod = UsagePeriod.day, this.requestsView = const RequestsViewProps()}): _dashboardWidgets = dashboardWidgets,_dashboardSlots = dashboardSlots,_userAgents = userAgents,_filters = filters,_serviceOrder = serviceOrder,_disabledServices = disabledServices,_tableColumnWidths = tableColumnWidths;
++  const _AppSettingProps({this.locale, @JsonKey(fromJson: dashboardWidgetsFromJson)  List<DashboardWidget> dashboardWidgets = defaultDashboardWidgets, @JsonKey(fromJson: dashboardSlotsFromJson)  List<DashboardWidget> dashboardSlots = defaultDashboardSlots, this.statusCardStyle = StatusCardStyle.bloom, this.statusCardExitAddress = true, this.memoryTrend = false, this.onlyStatisticsProxy = false, this.trafficStatistics = true, this.showNotificationStopAction = true, this.autoLaunch = false, this.silentLaunch = false, this.autoRun = false, this.openLogs = false, this.closeConnections = true, this.delayTestTimeout = defaultDelayTestTimeout, @JsonKey(readValue: _readTabAnimation) this.tabAnimation = TabAnimation.fade, this.floatingNavigationBar = true, this.autoCheckUpdate = false, this.updateChannel = UpdateChannel.stable, @JsonKey(readValue: _readSidebarExpanded) this.sidebarExpanded = true, this.acceptedDisclaimerVersion = 0, this.minimizeOnExit = true, this.hidden = false, this.developerMode = false, this.restoreStrategy = RestoreStrategy.compatible, this.showTrayTitle = true, this.monochromeTrayIcon = true, this.checkCertificate = true, @JsonKey(readValue: _readUserAgents)  List<String> userAgents = defaultUserAgents,  List<Filter> filters = defaultFilters, this.hideIp = false, this.editorLineWrap = false, this.editorFontSize = EditorFontSize.standard,  List<String> serviceOrder = const [],  List<String> disabledServices = const [],  Map<String, Map<String, double>> tableColumnWidths = const {}, this.usagePeriod = UsagePeriod.day, this.requestsView = const RequestsViewProps()}): _dashboardWidgets = dashboardWidgets,_dashboardSlots = dashboardSlots,_userAgents = userAgents,_filters = filters,_serviceOrder = serviceOrder,_disabledServices = disabledServices,_tableColumnWidths = tableColumnWidths;
    factory _AppSettingProps.fromJson(Map<String, dynamic> json) => _$AppSettingPropsFromJson(json);
  
  @override final  String? locale;
 diff --git a/lib/models/generated/config.g.dart b/lib/models/generated/config.g.dart
-index dabedc0..3670af5 100644
+index fc463bf..d3c0994 100644
 --- a/lib/models/generated/config.g.dart
 +++ b/lib/models/generated/config.g.dart
-@@ -38,7 +38,7 @@ _AppSettingProps _$AppSettingPropsFromJson(
+@@ -47,7 +47,7 @@ _AppSettingProps _$AppSettingPropsFromJson(
        ) ??
        TabAnimation.fade,
    floatingNavigationBar: json['floatingNavigationBar'] as bool? ?? true,
@@ -258,43 +245,30 @@ index dabedc0..3670af5 100644
    updateChannel:
        $enumDecodeNullable(_$UpdateChannelEnumMap, json['updateChannel']) ??
        UpdateChannel.stable,
-diff --git a/lib/providers/actions/common.dart b/lib/providers/actions/common.dart
-index eab9004..148a523 100644
---- a/lib/providers/actions/common.dart
-+++ b/lib/providers/actions/common.dart
-@@ -91,20 +91,8 @@ class CommonAction extends _$CommonAction {
-   }
- 
-   Future<bool> autoCheckUpdate() async {
--    final setting = ref.read(appSettingProvider);
--    if (!setting.autoCheckUpdate) return false;
--    final Map<String, dynamic>? res;
--    try {
--      res = await request.checkForUpdate(setting.updateChannel);
--    } catch (error) {
--      commonPrint.log(
--        'checkForUpdate failed: ${compactError(error)}',
--        logLevel: LogLevel.warning,
--      );
--      return false;
--    }
--    await checkUpdateResultHandle(data: res);
--    return res != null;
-+    // KSS builds never check or download updates on their own.
-+    return false;
-   }
- 
-   TextSpan _releaseSpan(BuildContext context, String tagName, String? body) {
+diff --git a/lib/providers/actions/update.dart b/lib/providers/actions/update.dart
+index aed6126..0bad5dc 100644
+--- a/lib/providers/actions/update.dart
++++ b/lib/providers/actions/update.dart
+@@ -30,7 +30,8 @@ class UpdateAction extends _$UpdateAction {
+       case UpdateIdle():
+         break;
+     }
+-    if (!user && !ref.read(appSettingProvider).autoCheckUpdate) {
++    if (!user) {
++      // KSS builds never check or download updates on their own.
+       return Future.value(UpdateCheckOutcome.settled);
+     }
+     _state = UpdateChecking(user: user);
 diff --git a/lib/views/about.dart b/lib/views/about.dart
-index 7e03670..a7d7fe1 100644
+index 8606bd8..9b07e84 100644
 --- a/lib/views/about.dart
 +++ b/lib/views/about.dart
-@@ -90,17 +90,6 @@ class AboutView extends ConsumerWidget {
+@@ -154,17 +154,6 @@ class AboutView extends ConsumerWidget {
            generateSection(
              title: appLocalizations.update,
              items: [
 -              ConfigToggleItem(
--                leading: const _GlyphBadge(glyph: AppGlyphs.autoCheckUpdate),
+-                leading: buildLeading(AppGlyphs.autoCheckUpdate),
 -                minHeight: badgeRowHeight,
 -                title: (l) => l.autoCheckUpdate,
 -                selector: appSettingProvider.select(
@@ -305,9 +279,9 @@ index 7e03670..a7d7fe1 100644
 -                    .update((state) => state.copyWith(autoCheckUpdate: value)),
 -              ),
                ConfigOptionsItem<UpdateChannel>(
-                 leading: const _GlyphBadge(glyph: AppGlyphs.updateChannel),
+                 leading: buildLeading(AppGlyphs.updateChannel),
                  minHeight: badgeRowHeight,
-@@ -214,6 +203,14 @@ class _AboutHero extends StatelessWidget {
+@@ -254,6 +243,14 @@ class _AboutHero extends StatelessWidget {
              appName,
              style: AppTextStyle.title2.of(context, emphasized: true),
            ),
@@ -526,10 +500,10 @@ index 5b9d8c2..323ad83 100644
  
    gtk_window_set_default_size(window, 680, 580);
 diff --git a/macos/Runner.xcodeproj/project.pbxproj b/macos/Runner.xcodeproj/project.pbxproj
-index 16afa38..79f6c79 100644
+index b62598c..8b20fd1 100644
 --- a/macos/Runner.xcodeproj/project.pbxproj
 +++ b/macos/Runner.xcodeproj/project.pbxproj
-@@ -518,7 +518,7 @@
+@@ -527,7 +527,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				INFOPLIST_FILE = Runner/Info.plist;
@@ -538,7 +512,7 @@ index 16afa38..79f6c79 100644
  				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
  				LD_RUNPATH_SEARCH_PATHS = (
  					"$(inherited)",
-@@ -652,7 +652,7 @@
+@@ -661,7 +661,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				INFOPLIST_FILE = Runner/Info.plist;
@@ -547,7 +521,7 @@ index 16afa38..79f6c79 100644
  				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
  				LD_RUNPATH_SEARCH_PATHS = (
  					"$(inherited)",
-@@ -675,7 +675,7 @@
+@@ -684,7 +684,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				INFOPLIST_FILE = Runner/Info.plist;
@@ -714,10 +688,10 @@ index 63c5e16..05f6956 100644
      tester,
    ) async {
 diff --git a/test/models/config_test.dart b/test/models/config_test.dart
-index 3b94ddf..dea3171 100644
+index 63eec98..c7cf7fb 100644
 --- a/test/models/config_test.dart
 +++ b/test/models/config_test.dart
-@@ -144,7 +144,7 @@ void main() {
+@@ -186,7 +186,7 @@ void main() {
        expect(restored.openLogs, false);
        expect(restored.closeConnections, true);
        expect(restored.tabAnimation, TabAnimation.fade);
@@ -727,10 +701,10 @@ index 3b94ddf..dea3171 100644
        expect(restored.minimizeOnExit, true);
        expect(restored.restoreStrategy, RestoreStrategy.compatible);
 diff --git a/test/widgets/uncovered_views_test.dart b/test/widgets/uncovered_views_test.dart
-index c175604..36c6071 100644
+index 1fe1ea8..0a5a940 100644
 --- a/test/widgets/uncovered_views_test.dart
 +++ b/test/widgets/uncovered_views_test.dart
-@@ -293,38 +293,24 @@ void main() {
+@@ -399,29 +399,16 @@ void main() {
      expect(update.top, greaterThan(tester.getRect(hero).bottom));
      expect(
        update.bottom,
@@ -750,15 +724,6 @@ index c175604..36c6071 100644
      final titleStart = tester.getRect(find.text(l10n.project)).left;
 -    expect(tester.getRect(find.text(l10n.autoCheckUpdate)).left, titleStart);
      expect(tester.getRect(find.text(l10n.updateChannel)).left, titleStart);
-     final linkRowHeight = tester
-         .getSize(find.widgetWithText(ListItem, l10n.project))
-         .height;
--    expect(tester.getSize(find.byType(ConfigToggleItem)).height, linkRowHeight);
-     expect(
-       tester.getSize(find.byType(ConfigOptionsItem<UpdateChannel>)).height,
-       linkRowHeight,
-     );
- 
 -    expect(container.read(appSettingProvider).autoCheckUpdate, isTrue);
 -    await tester.tap(
 -      find.descendant(
@@ -770,18 +735,6 @@ index c175604..36c6071 100644
      expect(container.read(appSettingProvider).autoCheckUpdate, isFalse);
  
      expect(
-diff --git a/test/widgets/update_dialog_test.dart b/test/widgets/update_dialog_test.dart
-index 6baf748..526bef5 100644
---- a/test/widgets/update_dialog_test.dart
-+++ b/test/widgets/update_dialog_test.dart
-@@ -356,6 +356,6 @@ void main() {
- 
-     await tapCancel(tester);
-     await shown;
--    expect(container.read(appSettingProvider).autoCheckUpdate, isTrue);
-+    expect(container.read(appSettingProvider).autoCheckUpdate, isFalse);
-   });
- }
 diff --git a/windows/runner/Runner.rc b/windows/runner/Runner.rc
 index 9098eb9..a966a0d 100644
 --- a/windows/runner/Runner.rc
